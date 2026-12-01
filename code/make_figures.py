@@ -248,7 +248,7 @@ def fig6():
             Vf = np.concatenate([V.real[:0:-1], V.real])
             gRf = np.concatenate([-gR[::-1], gR]); gZf = np.concatenate([gZ[::-1], gZ])
             Emf = np.concatenate([Em[::-1], Em])
-            im = ax.pcolormesh(gRf, gZf, Emf, cmap="magma", vmin=0, vmax=vmax, shading="auto")
+            im = ax.pcolormesh(gRf, gZf, Emf, cmap="magma", vmin=0, vmax=vmax, shading="auto", rasterized=True)
             lv = np.linspace(-lim * 1e-6 * 100, lim * 1e-6 * 100, 23)
             ax.contour(Rf, Zf, Vf, levels=lv, colors="#3a6ea5", linewidths=0.45, linestyles="solid")
             ax.plot(np.concatenate([-ro[::-1], ro]) * 1e6, np.concatenate([zo[::-1], zo]) * 1e6, color="k", lw=0.9)
