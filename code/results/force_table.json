@@ -1,0 +1,109 @@
+{
+ "f_Hz": 200000.0,
+ "gradE2_furrow_1Vcm": 6425049367.697057,
+ "E_furrow_1Vcm": 149.08964392677927,
+ "rows": [
+  {
+   "E0_Vcm": 1.0,
+   "body": "vesicle (r = 50 nm)",
+   "radius_m": 5e-08,
+   "ReK": -0.4999902700665209,
+   "force_N": 1.3403798287336599e-21,
+   "force_over_kinesin": 2.4370542340611997e-10,
+   "force_over_thermal": 1.565102624506293e-08,
+   "energy_J": 4.637099017229324e-27,
+   "energy_over_kT": 1.0829073500483535e-06,
+   "drift_um_per_hour": 0.0017066246029090407
+  },
+  {
+   "E0_Vcm": 1.0,
+   "body": "mitochondrion (r = 0.5 \u00b5m)",
+   "radius_m": 5e-07,
+   "ReK": -0.4994385260899135,
+   "force_N": 1.338900706956407e-18,
+   "force_over_kinesin": 2.4343649217389215e-07,
+   "force_over_thermal": 0.00015633755190053622,
+   "energy_J": 4.6319819347482024e-24,
+   "energy_over_kT": 0.0010817123515786161,
+   "drift_um_per_hour": 0.17047413265707634
+  },
+  {
+   "E0_Vcm": 1.0,
+   "body": "chromosome (homog., r = 1 \u00b5m)",
+   "radius_m": 1e-06,
+   "ReK": 0.5384609704630176,
+   "force_N": 1.1548100298399101e-17,
+   "force_over_kinesin": 2.0996545997089273e-06,
+   "force_over_thermal": 0.002696841849994406,
+   "energy_J": 3.995112683481954e-23,
+   "energy_over_kT": 0.009329835039405746,
+   "drift_um_per_hour": 0.7351748983244835
+  },
+  {
+   "E0_Vcm": 1.0,
+   "body": "tubulin dimer (1740 D)",
+   "dipole_D": 1740,
+   "energy_J": 8.653183209701842e-25,
+   "energy_over_kT": 0.00020207883558846407
+  },
+  {
+   "E0_Vcm": 1.0,
+   "body": "septin 2/6/7 complex (2711 D)",
+   "dipole_D": 2711,
+   "energy_J": 1.3482057288219364e-24,
+   "energy_over_kT": 0.0003148481168277736
+  },
+  {
+   "E0_Vcm": 3.0,
+   "body": "vesicle (r = 50 nm)",
+   "radius_m": 5e-08,
+   "ReK": -0.4999902700665209,
+   "force_N": 1.2063418458602939e-20,
+   "force_over_kinesin": 2.19334881065508e-09,
+   "force_over_thermal": 1.4085923620556639e-07,
+   "energy_J": 4.1733891155063913e-26,
+   "energy_over_kT": 9.746166150435181e-06,
+   "drift_um_per_hour": 0.015359621426181367
+  },
+  {
+   "E0_Vcm": 3.0,
+   "body": "mitochondrion (r = 0.5 \u00b5m)",
+   "radius_m": 5e-07,
+   "ReK": -0.4994385260899135,
+   "force_N": 1.2050106362607664e-17,
+   "force_over_kinesin": 2.1909284295650296e-06,
+   "force_over_thermal": 0.0014070379671048262,
+   "energy_J": 4.168783741273382e-23,
+   "energy_over_kT": 0.009735411164207545,
+   "drift_um_per_hour": 1.534267193913687
+  },
+  {
+   "E0_Vcm": 3.0,
+   "body": "chromosome (homog., r = 1 \u00b5m)",
+   "radius_m": 1e-06,
+   "ReK": 0.5384609704630176,
+   "force_N": 1.0393290268559192e-16,
+   "force_over_kinesin": 1.8896891397380348e-05,
+   "force_over_thermal": 0.024271576649949656,
+   "energy_J": 3.5956014151337585e-22,
+   "energy_over_kT": 0.08396851535465172,
+   "drift_um_per_hour": 6.616574084920352
+  },
+  {
+   "E0_Vcm": 3.0,
+   "body": "tubulin dimer (1740 D)",
+   "dipole_D": 1740,
+   "energy_J": 2.595954962910553e-24,
+   "energy_over_kT": 0.0006062365067653923
+  },
+  {
+   "E0_Vcm": 3.0,
+   "body": "septin 2/6/7 complex (2711 D)",
+   "dipole_D": 2711,
+   "energy_J": 4.044617186465809e-24,
+   "energy_over_kT": 0.0009445443504833208
+  }
+ ],
+ "tau_rot_tubulin_s": 1.3147186081037698e-07,
+ "half_period_s": 2.5e-06
+}

@@ -1,593 +1,313 @@
 #!/usr/bin/env python3
-"""Figure generation for the Review:
-'The biophysics of Tumour Treating Fields: capacitive coupling, dielectric
- dispersion and the intracellular electric field' (Yilmaz and Gul).
+"""Reproduce the computed figures (2-8) and the numerical tables of
+Yilmaz & Gul, 'The biophysics of Tumour Treating Fields: capacitive coupling,
+dielectric dispersion and the intracellular electric field'.
 
-Figures 2-5 of the article are computed by this script from standard, textbook
-biophysical models (single-shell dielectric cell model; Schwan transmembrane-
-potential equation; Maxwell-Wagner interfacial polarisation; Clausius-Mossotti /
-dielectrophoresis theory). No experimental or patient data are used.
+Figure numbering below is the numbering of the article.
+  fig2_dispersion          Fig. 2  beta-dispersion of the single-shell cell
+  fig3_penetration         Fig. 3  intracellular field ratio and induced dVm
+  fig4_field_maps          Fig. 4  E_cyt/E0 at 200 kHz vs (R, sigma_cyt) and (R, Cm)
+  fig5_cm_factors          Fig. 5  Re[K]: whole cell vs medium, organelles vs cytoplasm
+  fig6_fem_fields          Fig. 6  FE potential/field maps, interphase vs dividing cell
+  fig7_furrow_frequency    Fig. 7  furrow field-intensity gradient vs frequency
+  fig8_sensitivity         Fig. 8  one-at-a-time sensitivity analysis
 
-Note: the script also writes simple placeholder versions of fig1_concept.pdf and
-fig6_mitosis.pdf; in the article these two schematics are replaced by the
-illustrations described in the Generative AI Statement.
-
-Usage:  python3 make_figures.py      (writes PDFs to ./figures/)
-Requires: Python 3, numpy, matplotlib.
-
-References for the models used:
-- Schwan H P 1957 (induced transmembrane potential)
-- Foster K R, Schwan H P 1989 (dielectric properties, beta-dispersion)
-- Jones T B 1995 Electromechanics of Particles (Clausius-Mossotti, DEP)
-- Gimsa J, Wachner D 1998/2001 (single-shell field/torque)
-"""Figure generation for the PMB Topical Review:
-'Biophysics of Tumor Treating Fields: capacitive coupling and dielectric
- mechanisms of a field-based cancer therapy.'
-
-All quantitative figures are computed from standard, textbook biophysical
-models (single-shell dielectric cell model; Schwan transmembrane-potential
-equation; Maxwell/Wagner interfacial polarisation; Clausius-Mossotti /
-dielectrophoresis theory). No experimental or patient data are used; the
-figures are illustrative reproductions of established electro-physics and are
-fully reproducible from this script.
-
-References for the models used:
-- Schwan H P 1957 (induced transmembrane potential)
-- Foster K R, Schwan H P 1989 (dielectric properties, beta-dispersion)
-- Jones T B 1995 Electromechanics of Particles (Clausius-Mossotti, DEP)
-- Gimsa J, Wachner D 1998/2001 (single-shell field/torque)
-"""Figure generation for the Review:
-'The biophysics of Tumour Treating Fields: capacitive coupling, dielectric
- dispersion and the intracellular electric field' (Yilmaz and Gul).
-
-Figures 2-5 of the article are computed by this script from standard, textbook
-biophysical models (single-shell dielectric cell model; Schwan transmembrane-
-potential equation; Maxwell-Wagner interfacial polarisation; Clausius-Mossotti /
-dielectrophoresis theory). No experimental or patient data are used.
-
-Note: the script also writes simple placeholder versions of fig1_concept.pdf and
-fig6_mitosis.pdf; in the article these two schematics are replaced by the
-illustrations described in the Generative AI Statement.
-
-Usage:  python3 make_figures.py      (writes PDFs to ./figures/)
-Requires: Python 3, numpy, matplotlib.
-
-References for the models used:
-- Schwan H P 1957 (induced transmembrane potential)
-- Foster K R, Schwan H P 1989 (dielectric properties, beta-dispersion)
-- Jones T B 1995 Electromechanics of Particles (Clausius-Mossotti, DEP)
-- Gimsa J, Wachner D 1998/2001 (single-shell field/torque)
+Figures 6-7 need the FE results (run `python run_fem_sweeps.py` first).
+Usage:  python make_figures.py   -> writes PDF+PNG to ../figures/ and
+                                    numbers to results/numbers.json
+Requires: numpy, scipy, matplotlib (FE sweep additionally: gmsh, scikit-fem).
+Conventions: all field amplitudes are RMS (see ttf_model.py).
 """
+import glob
+import json
+import os
+
 import numpy as np
 import matplotlib as mpl
 import matplotlib.pyplot as plt
-from matplotlib.patches import Circle, FancyArrowPatch, Rectangle, Wedge
-from matplotlib.collections import LineCollection
+from cycler import cycler
+
+import ttf_model as m
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FIG = os.path.join(HERE, "..", "figures")
+RES = os.path.join(HERE, "results")
+PALETTE = ["#2E5A87", "#C44E52", "#55A868", "#CC8963", "#8172B3", "#64B5CD", "#8C8C8C"]
+BAND = "#f2d6cf"
 
 mpl.rcParams.update({
-    "font.size": 9, "axes.titlesize": 9, "axes.labelsize": 9,
-    "xtick.labelsize": 8, "ytick.labelsize": 8, "legend.fontsize": 7.5,
-    "axes.linewidth": 0.8, "font.family": "serif",
-    "mathtext.fontset": "cm", "figure.dpi": 200,
+    "figure.dpi": 150, "savefig.dpi": 300, "savefig.bbox": "tight",
+    "font.family": "serif", "font.serif": ["DejaVu Serif"], "mathtext.fontset": "dejavuserif",
+    "font.size": 9, "axes.titlesize": 9.5, "axes.labelsize": 9, "legend.fontsize": 7.5,
+    "xtick.labelsize": 8, "ytick.labelsize": 8,
+    "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True,
+    "grid.alpha": 0.25, "grid.linewidth": 0.6, "axes.axisbelow": True,
+    "axes.edgecolor": "#444444", "axes.linewidth": 0.9, "legend.frameon": False,
+    "figure.facecolor": "white", "axes.prop_cycle": cycler(color=PALETTE),
+    "lines.linewidth": 1.6,
 })
 
-EPS0 = 8.8541878128e-12          # F/m
-TT_LO, TT_HI = 100e3, 400e3      # TTFields therapeutic band (Hz)
-COL_BAND = "#f2c9c0"
-COL_A, COL_B, COL_C = "#1f5c99", "#c0392b", "#2e8b57"
+F = np.logspace(3, 8, 1500)
+W = 2 * np.pi * F
+NUM = {}
 
 
-def eps_star(eps_r, sigma, w):
-    """Figure generation for the Review:
-'The biophysics of Tumour Treating Fields: capacitive coupling, dielectric
- dispersion and the intracellular electric field' (Yilmaz and Gul).
-
-Figures 2-5 of the article are computed by this script from standard, textbook
-biophysical models (single-shell dielectric cell model; Schwan transmembrane-
-potential equation; Maxwell-Wagner interfacial polarisation; Clausius-Mossotti /
-dielectrophoresis theory). No experimental or patient data are used.
-
-Note: the script also writes simple placeholder versions of fig1_concept.pdf and
-fig6_mitosis.pdf; in the article these two schematics are replaced by the
-illustrations described in the Generative AI Statement.
-
-Usage:  python3 make_figures.py      (writes PDFs to ./figures/)
-Requires: Python 3, numpy, matplotlib.
-
-References for the models used:
-- Schwan H P 1957 (induced transmembrane potential)
-- Foster K R, Schwan H P 1989 (dielectric properties, beta-dispersion)
-- Jones T B 1995 Electromechanics of Particles (Clausius-Mossotti, DEP)
-- Gimsa J, Wachner D 1998/2001 (single-shell field/torque)
-"""Complex permittivity eps' - j sigma/omega (rad convention)."""Figure generation for the Review:
-'The biophysics of Tumour Treating Fields: capacitive coupling, dielectric
- dispersion and the intracellular electric field' (Yilmaz and Gul).
-
-Figures 2-5 of the article are computed by this script from standard, textbook
-biophysical models (single-shell dielectric cell model; Schwan transmembrane-
-potential equation; Maxwell-Wagner interfacial polarisation; Clausius-Mossotti /
-dielectrophoresis theory). No experimental or patient data are used.
-
-Note: the script also writes simple placeholder versions of fig1_concept.pdf and
-fig6_mitosis.pdf; in the article these two schematics are replaced by the
-illustrations described in the Generative AI Statement.
-
-Usage:  python3 make_figures.py      (writes PDFs to ./figures/)
-Requires: Python 3, numpy, matplotlib.
-
-References for the models used:
-- Schwan H P 1957 (induced transmembrane potential)
-- Foster K R, Schwan H P 1989 (dielectric properties, beta-dispersion)
-- Jones T B 1995 Electromechanics of Particles (Clausius-Mossotti, DEP)
-- Gimsa J, Wachner D 1998/2001 (single-shell field/torque)
-"""
-    return eps_r * EPS0 - 1j * sigma / w
+def band(ax, label=True):
+    ax.axvspan(m.TT_LO, m.TT_HI, color=BAND, lw=0, zorder=0)
+    if label:
+        ax.text(np.sqrt(m.TT_LO * m.TT_HI), 0.98, "TTFields\nband", transform=ax.get_xaxis_transform(),
+                ha="center", va="top", fontsize=6.5, color="#7a2016")
 
 
-def shelled_sphere_eps(w, R, d, eps_mem, sig_mem, eps_cyt, sig_cyt):
-    """Figure generation for the Review:
-'The biophysics of Tumour Treating Fields: capacitive coupling, dielectric
- dispersion and the intracellular electric field' (Yilmaz and Gul).
-
-Figures 2-5 of the article are computed by this script from standard, textbook
-biophysical models (single-shell dielectric cell model; Schwan transmembrane-
-potential equation; Maxwell-Wagner interfacial polarisation; Clausius-Mossotti /
-dielectrophoresis theory). No experimental or patient data are used.
-
-Note: the script also writes simple placeholder versions of fig1_concept.pdf and
-fig6_mitosis.pdf; in the article these two schematics are replaced by the
-illustrations described in the Generative AI Statement.
-
-Usage:  python3 make_figures.py      (writes PDFs to ./figures/)
-Requires: Python 3, numpy, matplotlib.
-
-References for the models used:
-- Schwan H P 1957 (induced transmembrane potential)
-- Foster K R, Schwan H P 1989 (dielectric properties, beta-dispersion)
-- Jones T B 1995 Electromechanics of Particles (Clausius-Mossotti, DEP)
-- Gimsa J, Wachner D 1998/2001 (single-shell field/torque)
-"""Effective complex permittivity of a single-shell (membrane+cytoplasm)
-    sphere - standard Maxwell-Wagner single-shell result (Jones 1995)."""Figure generation for the Review:
-'The biophysics of Tumour Treating Fields: capacitive coupling, dielectric
- dispersion and the intracellular electric field' (Yilmaz and Gul).
-
-Figures 2-5 of the article are computed by this script from standard, textbook
-biophysical models (single-shell dielectric cell model; Schwan transmembrane-
-potential equation; Maxwell-Wagner interfacial polarisation; Clausius-Mossotti /
-dielectrophoresis theory). No experimental or patient data are used.
-
-Note: the script also writes simple placeholder versions of fig1_concept.pdf and
-fig6_mitosis.pdf; in the article these two schematics are replaced by the
-illustrations described in the Generative AI Statement.
-
-Usage:  python3 make_figures.py      (writes PDFs to ./figures/)
-Requires: Python 3, numpy, matplotlib.
-
-References for the models used:
-- Schwan H P 1957 (induced transmembrane potential)
-- Foster K R, Schwan H P 1989 (dielectric properties, beta-dispersion)
-- Jones T B 1995 Electromechanics of Particles (Clausius-Mossotti, DEP)
-- Gimsa J, Wachner D 1998/2001 (single-shell field/torque)
-"""
-    gamma = R / (R - d)
-    em = eps_star(eps_mem, sig_mem, w)
-    ec = eps_star(eps_cyt, sig_cyt, w)
-    f = (ec - em) / (ec + 2 * em)
-    return em * (gamma**3 + 2 * f) / (gamma**3 - f)
-
-
-def cm_factor(w, eps_p, eps_med, sig_med):
-    """Figure generation for the Review:
-'The biophysics of Tumour Treating Fields: capacitive coupling, dielectric
- dispersion and the intracellular electric field' (Yilmaz and Gul).
-
-Figures 2-5 of the article are computed by this script from standard, textbook
-biophysical models (single-shell dielectric cell model; Schwan transmembrane-
-potential equation; Maxwell-Wagner interfacial polarisation; Clausius-Mossotti /
-dielectrophoresis theory). No experimental or patient data are used.
-
-Note: the script also writes simple placeholder versions of fig1_concept.pdf and
-fig6_mitosis.pdf; in the article these two schematics are replaced by the
-illustrations described in the Generative AI Statement.
-
-Usage:  python3 make_figures.py      (writes PDFs to ./figures/)
-Requires: Python 3, numpy, matplotlib.
-
-References for the models used:
-- Schwan H P 1957 (induced transmembrane potential)
-- Foster K R, Schwan H P 1989 (dielectric properties, beta-dispersion)
-- Jones T B 1995 Electromechanics of Particles (Clausius-Mossotti, DEP)
-- Gimsa J, Wachner D 1998/2001 (single-shell field/torque)
-"""Clausius-Mossotti factor of the equivalent sphere in the medium."""Figure generation for the Review:
-'The biophysics of Tumour Treating Fields: capacitive coupling, dielectric
- dispersion and the intracellular electric field' (Yilmaz and Gul).
-
-Figures 2-5 of the article are computed by this script from standard, textbook
-biophysical models (single-shell dielectric cell model; Schwan transmembrane-
-potential equation; Maxwell-Wagner interfacial polarisation; Clausius-Mossotti /
-dielectrophoresis theory). No experimental or patient data are used.
-
-Note: the script also writes simple placeholder versions of fig1_concept.pdf and
-fig6_mitosis.pdf; in the article these two schematics are replaced by the
-illustrations described in the Generative AI Statement.
-
-Usage:  python3 make_figures.py      (writes PDFs to ./figures/)
-Requires: Python 3, numpy, matplotlib.
-
-References for the models used:
-- Schwan H P 1957 (induced transmembrane potential)
-- Foster K R, Schwan H P 1989 (dielectric properties, beta-dispersion)
-- Jones T B 1995 Electromechanics of Particles (Clausius-Mossotti, DEP)
-- Gimsa J, Wachner D 1998/2001 (single-shell field/torque)
-"""
-    ep = eps_p
-    emed = eps_star(eps_med, sig_med, w)
-    return (ep - emed) / (ep + 2 * emed)
-
-
-def core_field_ratio(w, R, d, eps_mem, sig_mem, eps_cyt, sig_cyt,
-                     eps_med, sig_med):
-    """Figure generation for the Review:
-'The biophysics of Tumour Treating Fields: capacitive coupling, dielectric
- dispersion and the intracellular electric field' (Yilmaz and Gul).
-
-Figures 2-5 of the article are computed by this script from standard, textbook
-biophysical models (single-shell dielectric cell model; Schwan transmembrane-
-potential equation; Maxwell-Wagner interfacial polarisation; Clausius-Mossotti /
-dielectrophoresis theory). No experimental or patient data are used.
-
-Note: the script also writes simple placeholder versions of fig1_concept.pdf and
-fig6_mitosis.pdf; in the article these two schematics are replaced by the
-illustrations described in the Generative AI Statement.
-
-Usage:  python3 make_figures.py      (writes PDFs to ./figures/)
-Requires: Python 3, numpy, matplotlib.
-
-References for the models used:
-- Schwan H P 1957 (induced transmembrane potential)
-- Foster K R, Schwan H P 1989 (dielectric properties, beta-dispersion)
-- Jones T B 1995 Electromechanics of Particles (Clausius-Mossotti, DEP)
-- Gimsa J, Wachner D 1998/2001 (single-shell field/torque)
-"""|E_cyt / E_ext| inside the cytoplasm core of a concentric single-shell
-    sphere (membrane shell + cytoplasm core) in a uniform AC field. Exact
-    Laplace solution for coated dielectric sphere (Kotnik & Miklavcic 2000;
-    Jones 1995). e3=medium, e1=membrane shell, e2=cytoplasm core."""Figure generation for the Review:
-'The biophysics of Tumour Treating Fields: capacitive coupling, dielectric
- dispersion and the intracellular electric field' (Yilmaz and Gul).
-
-Figures 2-5 of the article are computed by this script from standard, textbook
-biophysical models (single-shell dielectric cell model; Schwan transmembrane-
-potential equation; Maxwell-Wagner interfacial polarisation; Clausius-Mossotti /
-dielectrophoresis theory). No experimental or patient data are used.
-
-Note: the script also writes simple placeholder versions of fig1_concept.pdf and
-fig6_mitosis.pdf; in the article these two schematics are replaced by the
-illustrations described in the Generative AI Statement.
-
-Usage:  python3 make_figures.py      (writes PDFs to ./figures/)
-Requires: Python 3, numpy, matplotlib.
-
-References for the models used:
-- Schwan H P 1957 (induced transmembrane potential)
-- Foster K R, Schwan H P 1989 (dielectric properties, beta-dispersion)
-- Jones T B 1995 Electromechanics of Particles (Clausius-Mossotti, DEP)
-- Gimsa J, Wachner D 1998/2001 (single-shell field/torque)
-"""
-    e1 = eps_star(eps_mem, sig_mem, w)   # membrane
-    e2 = eps_star(eps_cyt, sig_cyt, w)   # cytoplasm core
-    e3 = eps_star(eps_med, sig_med, w)   # medium
-    rho = ((R - d) / R) ** 3
-    D = (e1 + 2 * e3) * (e2 + 2 * e1) + 2 * rho * (e3 - e1) * (e1 - e2)
-    return np.abs(9 * e3 * e1 / D)
-
-
-def transmembrane_potential(w, R, Cm, sig_cyt, sig_med, E0=100.0):
-    """Figure generation for the Review:
-'The biophysics of Tumour Treating Fields: capacitive coupling, dielectric
- dispersion and the intracellular electric field' (Yilmaz and Gul).
-
-Figures 2-5 of the article are computed by this script from standard, textbook
-biophysical models (single-shell dielectric cell model; Schwan transmembrane-
-potential equation; Maxwell-Wagner interfacial polarisation; Clausius-Mossotti /
-dielectrophoresis theory). No experimental or patient data are used.
-
-Note: the script also writes simple placeholder versions of fig1_concept.pdf and
-fig6_mitosis.pdf; in the article these two schematics are replaced by the
-illustrations described in the Generative AI Statement.
-
-Usage:  python3 make_figures.py      (writes PDFs to ./figures/)
-Requires: Python 3, numpy, matplotlib.
-
-References for the models used:
-- Schwan H P 1957 (induced transmembrane potential)
-- Foster K R, Schwan H P 1989 (dielectric properties, beta-dispersion)
-- Jones T B 1995 Electromechanics of Particles (Clausius-Mossotti, DEP)
-- Gimsa J, Wachner D 1998/2001 (single-shell field/torque)
-"""Schwan induced transmembrane potential at the pole (cos th = 1).
-    dVm = 1.5 R E / sqrt(1 + (w tau)^2), tau = R Cm (rho_i + rho_e/2).
-    E0 in V/m (100 V/m = 1 V/cm)."""Figure generation for the Review:
-'The biophysics of Tumour Treating Fields: capacitive coupling, dielectric
- dispersion and the intracellular electric field' (Yilmaz and Gul).
-
-Figures 2-5 of the article are computed by this script from standard, textbook
-biophysical models (single-shell dielectric cell model; Schwan transmembrane-
-potential equation; Maxwell-Wagner interfacial polarisation; Clausius-Mossotti /
-dielectrophoresis theory). No experimental or patient data are used.
-
-Note: the script also writes simple placeholder versions of fig1_concept.pdf and
-fig6_mitosis.pdf; in the article these two schematics are replaced by the
-illustrations described in the Generative AI Statement.
-
-Usage:  python3 make_figures.py      (writes PDFs to ./figures/)
-Requires: Python 3, numpy, matplotlib.
-
-References for the models used:
-- Schwan H P 1957 (induced transmembrane potential)
-- Foster K R, Schwan H P 1989 (dielectric properties, beta-dispersion)
-- Jones T B 1995 Electromechanics of Particles (Clausius-Mossotti, DEP)
-- Gimsa J, Wachner D 1998/2001 (single-shell field/torque)
-"""
-    rho_i, rho_e = 1.0 / sig_cyt, 1.0 / sig_med
-    tau = R * Cm * (rho_i + rho_e / 2.0)
-    return 1.5 * R * E0 / np.sqrt(1 + (w * tau) ** 2), tau
-
-
-# --- baseline cancer-cell-like parameters -----------------------------------
-d       = 5e-9          # membrane thickness (m)
-eps_mem = 5.7           # -> Cm ~ 1 uF/cm^2
-sig_mem = 1e-7          # S/m (near-insulating membrane)
-eps_cyt = 60.0
-sig_cyt = 0.3           # S/m
-eps_med = 80.0
-sig_med = 0.5           # S/m (extracellular / ECM)
-Cm      = eps_mem * EPS0 / d      # ~1.0e-2 F/m^2
-
-freq = np.logspace(3, 8, 1200)   # 1 kHz - 100 MHz
-w = 2 * np.pi * freq
-
-
-def shade_band(ax):
-    ax.axvspan(TT_LO, TT_HI, color=COL_BAND, alpha=0.75, lw=0, zorder=0)
-    ax.text(np.sqrt(TT_LO * TT_HI), ax.get_ylim()[1], "TTFields\nband",
-            ha="center", va="top", fontsize=7, color="#7a2016")
-
-
-# ============================================================================
-# FIGURE 1 - concept schematic
-# ============================================================================
-def fig1():
-    fig, ax = plt.subplots(figsize=(7.0, 2.9))
-    ax.set_xlim(0, 10); ax.set_ylim(0, 4); ax.axis("off")
-
-    # left: transducer arrays + tissue with cell
-    ax.add_patch(Rectangle((0.2, 0.5), 3.2, 3.0, fc="#fbeee6", ec="#b9967a"))
-    ax.add_patch(Rectangle((0.2, 3.3), 3.2, 0.25, fc="#8a8f99", ec="k"))
-    ax.add_patch(Rectangle((0.2, 0.45), 3.2, 0.25, fc="#8a8f99", ec="k"))
-    ax.text(1.8, 3.75, "transducer array", ha="center", fontsize=7)
-    ax.text(1.8, 0.2, "transducer array", ha="center", fontsize=7)
-    for x in np.linspace(0.6, 3.0, 7):
-        ax.annotate("", xy=(x, 0.75), xytext=(x, 3.25),
-                    arrowprops=dict(arrowstyle="-", color=COL_A, lw=0.6, alpha=0.5))
-    ax.add_patch(Circle((1.8, 2.0), 0.45, fc="#d9e6f2", ec=COL_A, lw=1.3))
-    ax.add_patch(Circle((1.8, 2.0), 0.40, fc="#eef4fa", ec="none"))
-    ax.text(1.8, 1.25, "cancer cell", ha="center", fontsize=7)
-    ax.text(1.8, 3.05, r"$\sim$1--3 V/cm, 100--400 kHz", ha="center",
-            fontsize=6.5, color=COL_A)
-
-    # middle arrow
-    ax.annotate("", xy=(4.3, 2.0), xytext=(3.6, 2.0),
-                arrowprops=dict(arrowstyle="-|>", color="k", lw=1.2))
-
-    # centre: single-shell dielectric model
-    cx, cy = 6.0, 2.0
-    ax.add_patch(Circle((cx, cy), 1.15, fc="#fbeee6", ec=COL_B, lw=2.2))
-    ax.add_patch(Circle((cx, cy), 1.05, fc="#eef4fa", ec="none"))
-    ax.text(cx, cy + 0.35, "cytoplasm", ha="center", fontsize=7)
-    ax.text(cx, cy + 0.05, r"$\varepsilon_{\rm cyt},\,\sigma_{\rm cyt}$",
-            ha="center", fontsize=7)
-    ax.text(cx, cy - 1.45, "capacitive\nmembrane", ha="center", fontsize=6.8,
-            color=COL_B)
-    ax.annotate("", xy=(cx + 1.15, cy + 0.75), xytext=(cx + 1.9, cy + 1.2),
-                arrowprops=dict(arrowstyle="-", color=COL_B, lw=0.7))
-    ax.text(cx + 1.95, cy + 1.25, r"$C_m\!\approx\!1\,\mu$F/cm$^2$",
-            fontsize=6.5, color=COL_B)
-    for yy in np.linspace(cy - 0.9, cy + 0.9, 5):
-        ax.annotate("", xy=(cx + 1.4, yy), xytext=(cx - 1.4, yy),
-                    arrowprops=dict(arrowstyle="-|>", color=COL_A, lw=0.7, alpha=0.6))
-
-    # right arrow + outcome
-    ax.annotate("", xy=(8.2, 2.0), xytext=(7.5, 2.0),
-                arrowprops=dict(arrowstyle="-|>", color="k", lw=1.2))
-    ax.text(9.15, 3.3, "frequency-gated\nfield penetration", ha="center",
-            fontsize=7, color="#7a2016", weight="bold")
-    ax.text(9.15, 2.35, r"$\bullet$ intracellular field", ha="center", fontsize=6.8)
-    ax.text(9.15, 2.02, r"$\bullet$ dielectrophoresis", ha="center", fontsize=6.8)
-    ax.text(9.15, 1.69, r"$\bullet$ mitotic disruption", ha="center", fontsize=6.8)
-    ax.text(9.15, 1.36, r"$\bullet$ membrane permeab.", ha="center", fontsize=6.8)
-    ax.add_patch(Rectangle((8.35, 1.2), 1.6, 1.35, fc="none", ec="#7a2016",
-                           lw=0.8, ls="--"))
-
-    fig.tight_layout()
-    fig.savefig("figures/fig1_concept.pdf", bbox_inches="tight")
+def save(fig, name):
+    os.makedirs(FIG, exist_ok=True)
+    fig.savefig(os.path.join(FIG, name + ".pdf"))
+    fig.savefig(os.path.join(FIG, name + ".png"), dpi=300)
     plt.close(fig)
 
 
-# ============================================================================
-# FIGURE 2 - dielectric dispersion of the cell: eps' and sigma vs freq
-# ============================================================================
+# ---------------------------------------------------------------- Fig 2
 def fig2():
-    epsp = np.array([shelled_sphere_eps(wi, 7.5e-6, d, eps_mem, sig_mem,
-                                        eps_cyt, sig_cyt) for wi in w])
-    eps_eff = np.real(epsp) / EPS0
-    sig_eff = -np.imag(epsp) * w
-
-    fig, ax1 = plt.subplots(figsize=(3.5, 2.9))
-    shade_band(ax1)
-    l1, = ax1.semilogx(freq, eps_eff, color=COL_A, lw=1.8)
-    ax1.set_xlabel("frequency (Hz)")
-    ax1.set_ylabel(r"effective $\varepsilon'_{\rm cell}/\varepsilon_0$",
-                   color=COL_A)
-    ax1.tick_params(axis="y", labelcolor=COL_A)
-    ax1.set_ylim(0, eps_eff.max() * 1.1)
-
-    ax2 = ax1.twinx()
-    l2, = ax2.semilogx(freq, sig_eff, color=COL_C, lw=1.8, ls="--")
-    ax2.set_ylabel(r"effective $\sigma_{\rm cell}$ (S/m)", color=COL_C)
-    ax2.tick_params(axis="y", labelcolor=COL_C)
-    ax1.set_title(r"$\beta$-dispersion of a single-shell cell")
-    ax1.legend([l1, l2], [r"$\varepsilon'$", r"$\sigma$"],
-               loc="center left", bbox_to_anchor=(0.02, 0.5),
-               framealpha=0.92, edgecolor="0.7")
-    fig.tight_layout()
-    fig.savefig("figures/fig2_dispersion.pdf", bbox_inches="tight")
-    plt.close(fig)
+    p = m.base()
+    e = m.cell_eps(W, p)
+    fig, ax = plt.subplots(figsize=(4.2, 2.9))
+    ax.semilogx(F, e.real / m.EPS0, color=PALETTE[0], label=r"$\varepsilon'_{\rm eff}$")
+    ax.set_xlabel("Frequency (Hz)")
+    ax.set_ylabel(r"Effective relative permittivity $\varepsilon'_{\rm eff}$", color=PALETTE[0])
+    ax.set_yscale("log")
+    ax2 = ax.twinx()
+    ax2.semilogx(F, -e.imag * W, "--", color=PALETTE[1])
+    ax2.set_ylabel(r"Effective conductivity $\sigma_{\rm eff}$ (S m$^{-1}$)", color=PALETTE[1])
+    ax2.grid(False)
+    ax2.spines["right"].set_visible(True)
+    fb = m.f_beta(p)
+    ax.axvline(fb, color="#555", lw=0.8, ls=":")
+    ax.text(fb * 1.15, 0.05, r"$f_\beta$", transform=ax.get_xaxis_transform(), fontsize=8)
+    band(ax)
+    save(fig, "fig2_dispersion")
+    NUM["f_beta_base_kHz"] = fb / 1e3
+    NUM["tau_m_base_us"] = m.tau_m(p) * 1e6
 
 
-# ============================================================================
-# FIGURE 3 - intracellular field ratio + transmembrane potential vs freq
-# ============================================================================
+# ---------------------------------------------------------------- Fig 3
 def fig3():
-    fig, (axA, axB) = plt.subplots(1, 2, figsize=(7.0, 3.0))
-
-    # (a) intracellular field ratio for 3 cell sizes
-    shade_band(axA)
-    for R, c, ls in zip([5e-6, 10e-6, 20e-6], [COL_A, COL_B, COL_C],
-                        ["-", "--", "-."]):
-        ratio = np.array([core_field_ratio(wi, R, d, eps_mem, sig_mem,
-                                           eps_cyt, sig_cyt, eps_med, sig_med)
-                          for wi in w])
-        axA.semilogx(freq, ratio, color=c, ls=ls, lw=1.7,
-                     label=fr"$R={R*1e6:.0f}\,\mu$m")
-    axA.set_xlabel("frequency (Hz)")
-    axA.set_ylabel(r"$|E_{\rm in}/E_{\rm ext}|$")
-    axA.set_title("(a) intracellular field penetration")
-    axA.set_ylim(0, 1.25)
-    axA.legend(loc="upper left")
-
-    # (b) transmembrane potential vs freq
-    shade_band(axB)
-    for R, c, ls in zip([5e-6, 10e-6, 20e-6], [COL_A, COL_B, COL_C],
-                        ["-", "--", "-."]):
-        dVm, tau = transmembrane_potential(w, R, Cm, sig_cyt, sig_med, E0=100.0)
-        axB.loglog(freq, dVm * 1e3, color=c, ls=ls, lw=1.7,
-                   label=fr"$R={R*1e6:.0f}\,\mu$m")
-    axB.set_xlabel("frequency (Hz)")
-    axB.set_ylabel(r"$\Delta V_m$ (mV) at 1 V/cm")
-    axB.set_title("(b) induced transmembrane potential")
-    axB.legend(loc="lower left")
-    axB.set_ylim(1e-2, 1e2)
-
+    p = m.base()
+    fig, axs = plt.subplots(1, 2, figsize=(7.0, 2.8))
+    for R, c in zip((5e-6, 7.5e-6, 10e-6), PALETTE):
+        q = dict(p, R=R)
+        axs[0].semilogx(F, m.core_field_ratio(W, q), color=c, label=fr"$R$ = {R*1e6:g} µm")
+        axs[1].semilogx(F, 1e3 * m.delta_vm_pole(W, q, 100.0), color=c, label=fr"$R$ = {R*1e6:g} µm")
+        axs[0].axvline(m.f_beta(q), color=c, lw=0.7, ls=":")
+    axs[0].set_ylabel(r"$E_{\rm cyt}/E_0$")
+    axs[1].set_ylabel(r"Peak $\Delta V_m$ at pole (mV)")
+    for ax, t in zip(axs, ("(a)", "(b)")):
+        ax.set_xlabel("Frequency (Hz)")
+        band(ax)
+        ax.set_title(t, loc="left")
+        ax.legend(loc="center left")
+    w2 = 2 * np.pi * 2e5
+    NUM["Ecyt_200k"] = {f"R{R*1e6:g}": float(m.core_field_ratio(w2, dict(p, R=R))) for R in (5e-6, 7.5e-6, 10e-6)}
+    NUM["dVm_peak_lowf_mV_R7.5"] = float(1e3 * m.delta_vm_pole(2 * np.pi * 10, p, 100.0))
+    NUM["dVm_peak_200k_mV_R7.5"] = float(1e3 * m.delta_vm_pole(w2, p, 100.0))
     fig.tight_layout()
-    fig.savefig("figures/fig3_field_penetration.pdf", bbox_inches="tight")
-    plt.close(fig)
+    save(fig, "fig3_penetration")
 
 
-# ============================================================================
-# FIGURE 4 - Clausius-Mossotti factor (DEP) vs frequency
-# ============================================================================
+# ---------------------------------------------------------------- Fig 4
 def fig4():
-    fig, ax = plt.subplots(figsize=(3.6, 3.0))
-    shade_band(ax)
-    for sig_m, c, ls, lab in zip([0.3, 0.5, 1.0], [COL_A, COL_B, COL_C],
-                                 ["-", "--", "-."],
-                                 ["0.3", "0.5", "1.0"]):
-        epsp = np.array([shelled_sphere_eps(wi, 7.5e-6, d, eps_mem, sig_mem,
-                                            eps_cyt, sig_cyt) for wi in w])
-        K = np.array([cm_factor(wi, ep, eps_med, sig_m)
-                      for wi, ep in zip(w, epsp)])
-        ax.semilogx(freq, np.real(K), color=c, ls=ls, lw=1.7,
-                    label=fr"$\sigma_{{\rm med}}={lab}$ S/m")
-    ax.axhline(0, color="k", lw=0.6, ls=":")
-    ax.set_xlabel("frequency (Hz)")
-    ax.set_ylabel(r"Re$[K(\omega)]$  (CM factor)")
-    ax.set_title("Dielectrophoretic response")
-    ax.set_ylim(-0.6, 1.05)
-    ax.legend(loc="upper left", bbox_to_anchor=(0.02, 0.80),
-              framealpha=0.92, edgecolor="0.7")
-    fig.tight_layout()
-    fig.savefig("figures/fig4_cm_factor.pdf", bbox_inches="tight")
-    plt.close(fig)
+    p = m.base()
+    w2 = 2 * np.pi * 2e5
+    Rs = np.linspace(3e-6, 15e-6, 160)
+    sc = np.linspace(0.1, 1.0, 140)
+    cms = np.linspace(0.5e-2, 3.0e-2, 140)
+    A = np.array([[m.core_field_ratio(w2, dict(p, R=R, sig_cyt=s)) for R in Rs] for s in sc])
+    B = np.array([[m.core_field_ratio(w2, dict(p, R=R, Cm=c)) for R in Rs] for c in cms])
+    fig, axs = plt.subplots(1, 2, figsize=(7.4, 2.9), gridspec_kw=dict(wspace=0.42))
+    lv = np.linspace(0, 1.2, 13)
+    for ax, Z, y, yl, t in ((axs[0], A, sc, r"Cytoplasmic conductivity $\sigma_c$ (S m$^{-1}$)", "(a)"),
+                            (axs[1], B, cms * 100, r"Membrane capacitance $C_m$ (µF cm$^{-2}$)", "(b)")):
+        cs = ax.contourf(Rs * 1e6, y, Z, levels=lv, cmap="viridis")
+        cl = ax.contour(Rs * 1e6, y, Z, levels=lv[1::2], colors="w", linewidths=0.5)
+        ax.clabel(cl, fontsize=6, fmt="%.1f")
+        ax.set_xlabel(r"Cell radius $R$ (µm)")
+        ax.set_ylabel(yl)
+        ax.set_title(t, loc="left")
+        ax.grid(False)
+    axs[0].plot(p["R"] * 1e6, p["sig_cyt"], "w+", ms=8)
+    axs[1].plot(p["R"] * 1e6, p["Cm"] * 100, "w+", ms=8)
+    fig.colorbar(cs, ax=axs, label=r"$E_{\rm cyt}/E_0$ at 200 kHz", shrink=0.9)
+    save(fig, "fig4_field_maps")
 
 
-# ============================================================================
-# FIGURE 5 - intracellular-field map vs cell radius and cytoplasm conductivity
-# ============================================================================
+# ---------------------------------------------------------------- Fig 5
 def fig5():
-    f0 = 200e3
-    w0 = 2 * np.pi * f0
-    R_arr = np.linspace(3e-6, 25e-6, 90)
-    sig_arr = np.linspace(0.1, 0.8, 90)
-    Z = np.zeros((len(sig_arr), len(R_arr)))
-    for i, sc in enumerate(sig_arr):
-        for j, R in enumerate(R_arr):
-            Z[i, j] = core_field_ratio(w0, R, d, eps_mem, sig_mem,
-                                       eps_cyt, sc, eps_med, sig_med)
-    fig, ax = plt.subplots(figsize=(3.7, 3.0))
-    pcm = ax.pcolormesh(R_arr * 1e6, sig_arr, Z, cmap="magma",
-                        shading="auto", vmin=0, vmax=Z.max())
-    cs = ax.contour(R_arr * 1e6, sig_arr, Z, levels=6, colors="w",
-                    linewidths=0.6)
-    ax.clabel(cs, inline=True, fontsize=6, fmt="%.2f")
-    ax.set_xlabel(r"cell radius $R$ ($\mu$m)")
-    ax.set_ylabel(r"cytoplasm conductivity $\sigma_{\rm cyt}$ (S/m)")
-    ax.set_title(r"$|E_{\rm in}/E_{\rm ext}|$ at 200 kHz")
-    fig.colorbar(pcm, ax=ax, label=r"$|E_{\rm in}/E_{\rm ext}|$")
+    p = m.base()
+    fig, axs = plt.subplots(1, 2, figsize=(7.0, 2.8))
+    for se, c in zip((0.5, 1.2, 1.5), PALETTE):
+        axs[0].semilogx(F, m.cell_K(W, dict(p, sig_ext=se)).real, color=c,
+                        label=fr"$\sigma_e$ = {se} S m$^{{-1}}$")
+    axs[0].set_ylabel(r"Re$[K]$  (whole cell vs. medium)")
+    names = list(m.INTRA)
+    for n, c in zip(names, (PALETTE[3], PALETTE[4], PALETTE[2], PALETTE[5])):
+        axs[1].semilogx(F, m.intra_K(W, n, p).real, color=c, label=n.replace("um", "µm"))
+    for s, ls in ((0.3, ":"), (0.6, "--")):
+        axs[1].semilogx(F, m.intra_K(W, names[3], p, sig_int=s).real, color=PALETTE[5], ls=ls, lw=1.0,
+                        label=fr"chromosome, $\sigma_{{\rm chr}}$ = {s} S m$^{{-1}}$")
+    axs[1].set_ylabel(r"Re$[K]$  (organelle vs. cytoplasm)")
+    for ax, t in zip(axs, ("(a)", "(b)")):
+        ax.axhline(0, color="k", lw=0.6)
+        ax.set_ylim(-0.6, 1.05)
+        ax.set_xlabel("Frequency (Hz)")
+        band(ax, label=(t == "(a)"))
+        ax.set_title(t, loc="left")
+    axs[0].legend(loc="upper left", fontsize=6.5)
+    axs[1].legend(loc="upper left", fontsize=6.0, ncol=1)
     fig.tight_layout()
-    fig.savefig("figures/fig5_field_map.pdf", bbox_inches="tight")
-    plt.close(fig)
+    save(fig, "fig5_cm_factors")
+    w2 = 2 * np.pi * 2e5
+    NUM["ReK_cell_200k"] = {str(se): float(m.cell_K(w2, dict(p, sig_ext=se)).real) for se in (0.5, 1.2, 1.5)}
+    NUM["f_beta_kHz_by_sige"] = {str(se): float(m.f_beta(dict(p, sig_ext=se)) / 1e3) for se in (0.5, 1.2, 1.5)}
+    NUM["ReK_intra_200k"] = {n: float(m.intra_K(w2, n, p).real) for n in names}
+    NUM["ReK_chromosome_vs_sigma_200k"] = {str(s): float(m.intra_K(w2, names[3], p, sig_int=s).real)
+                                           for s in (0.3, 0.6, 1.0, 1.35)}
 
 
-# ============================================================================
-# FIGURE 6 - mitosis / dielectrophoresis schematic
-# ============================================================================
+# ---------------------------------------------------------------- Fig 8
+def fig8():
+    p = m.base()
+    w2 = 2 * np.pi * 2e5
+    labels = {"R": r"$R$", "Cm": r"$C_m$", "sig_cyt": r"$\sigma_c$", "sig_ext": r"$\sigma_e$",
+              "eps_cyt": r"$\varepsilon_c$", "eps_ext": r"$\varepsilon_e$", "d": r"$d$ (at fixed $C_m$)",
+              "sig_mem": r"$\sigma_m$"}
+    outs = {"fb": lambda q: m.f_beta(q) / 1e3,
+            "E": lambda q: m.core_field_ratio(w2, q),
+            "K": lambda q: m.cell_K(w2, q).real}
+    rows = []
+    for k, (b, lo, hi) in m.PARAMS.items():
+        r = {"param": k, "base": b, "low": lo, "high": hi}
+        for o, fn in outs.items():
+            r[o] = (fn(dict(p, **{k: lo})), fn(dict(p, **{k: hi})))
+        rows.append(r)
+    base_vals = {o: fn(p) for o, fn in outs.items()}
+    fig, axs = plt.subplots(1, 3, figsize=(7.2, 2.6), sharey=True)
+    order = sorted(rows, key=lambda r: abs(r["fb"][1] - r["fb"][0]))
+    ys = np.arange(len(order))
+    titles = {"fb": r"$f_\beta$ (kHz)", "E": r"$E_{\rm cyt}/E_0$ at 200 kHz", "K": r"Re$[K_{\rm cell}]$ at 200 kHz"}
+    for ax, o in zip(axs, outs):
+        for y, r in zip(ys, order):
+            lo, hi = r[o]
+            ax.barh(y, lo - base_vals[o], left=base_vals[o], color=PALETTE[0], height=0.6)
+            ax.barh(y, hi - base_vals[o], left=base_vals[o], color=PALETTE[1], height=0.6)
+        ax.axvline(base_vals[o], color="k", lw=0.7)
+        ax.set_title(titles[o], fontsize=8.5)
+        ax.grid(axis="y", visible=False)
+    axs[0].set_yticks(ys, [labels[r["param"]] for r in order])
+    from matplotlib.patches import Patch
+    fig.tight_layout(rect=(0, 0.08, 1, 1))
+    fig.legend(handles=[Patch(color=PALETTE[0], label="parameter at low end of range"),
+                        Patch(color=PALETTE[1], label="parameter at high end of range")],
+               loc="lower center", ncol=2, fontsize=7)
+    save(fig, "fig8_sensitivity")
+    NUM["sensitivity"] = [{k: (list(v) if isinstance(v, tuple) else v) for k, v in r.items()} for r in rows]
+    NUM["sensitivity_base"] = base_vals
+
+
+# ---------------------------------------------------------------- FE figures
+def load_cases():
+    cases = {}
+    for fn in glob.glob(os.path.join(RES, "case_*.json")):
+        with open(fn) as fh:
+            d = json.load(fh)
+        cases[d["name"]] = d
+    return cases
+
+
 def fig6():
-    fig, (axA, axB) = plt.subplots(1, 2, figsize=(7.0, 3.1))
-    for ax in (axA, axB):
-        ax.set_xlim(0, 5); ax.set_ylim(0, 5); ax.axis("off")
+    fns = [os.path.join(RES, f"maps_{n}.npz") for n in ("neck1.0", "base")]
+    if not all(os.path.exists(f) for f in fns):
+        print("fig6: FE maps missing - run run_fem_sweeps.py")
+        return
+    freqs = ("20000", "200000", "2000000")
+    flabel = {"20000": "20 kHz", "200000": "200 kHz", "2000000": "2 MHz"}
+    fig, axs = plt.subplots(2, 3, figsize=(6.4, 4.6), gridspec_kw=dict(hspace=0.06, wspace=0.04))
+    vmax = 2.0
+    lim = 0.75 * min(np.load(f)["200000_Z"].max() for f in fns) * 1e6
+    for row, fn in enumerate(fns):
+        d = np.load(fn)
+        ro, zo = d["outline"]
+        for col, f in enumerate(freqs):
+            ax = axs[row, col]
+            V = d[f"{f}_V"].copy()
+            V[0, :] = V[1, :]   # axis column: dV/dr = 0 by symmetry (boundary points may fall outside the point locator)
+            Rg, Zg = d[f"{f}_R"] * 1e6, d[f"{f}_Z"] * 1e6
+            E2 = d[f"{f}_E2"]
+            gR, gZ = d[f"{f}_gR"] * 1e6, d[f"{f}_gZ"] * 1e6
+            Em = np.sqrt(np.where(d[f"{f}_valid"], E2, np.nan)) / 100.0
+            # mirror about the axis into one full grid (avoids a seam at r = 0)
+            Rf = np.concatenate([-Rg[:0:-1], Rg]); Zf = np.concatenate([Zg[:0:-1], Zg])
+            Vf = np.concatenate([V.real[:0:-1], V.real])
+            gRf = np.concatenate([-gR[::-1], gR]); gZf = np.concatenate([gZ[::-1], gZ])
+            Emf = np.concatenate([Em[::-1], Em])
+            im = ax.pcolormesh(gRf, gZf, Emf, cmap="magma", vmin=0, vmax=vmax, shading="auto")
+            lv = np.linspace(-lim * 1e-6 * 100, lim * 1e-6 * 100, 23)
+            ax.contour(Rf, Zf, Vf, levels=lv, colors="#3a6ea5", linewidths=0.45, linestyles="solid")
+            ax.plot(np.concatenate([-ro[::-1], ro]) * 1e6, np.concatenate([zo[::-1], zo]) * 1e6, color="k", lw=0.9)
+            for sp in ax.spines.values():
+                sp.set_visible(False)
+            ax.set_xlim(-lim, lim)
+            ax.set_ylim(-lim, lim)
+            ax.set_aspect("equal")
+            ax.grid(False)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            if row == 0:
+                ax.set_title(flabel[f])
+        axs[row, 0].set_ylabel(("(a) interphase" if row == 0 else "(b) dividing, neck 0.3") +
+                               "\n" + r"field axis $\uparrow$")
+    cb = fig.colorbar(im, ax=axs, shrink=0.7, label=r"$|E_{\rm cyt}|/E_0$ (cytoplasm)")
+    save(fig, "fig6_fem_fields")
 
-    # (a) interphase: near-uniform interior field, weak net force
-    axA.set_title("(a) interphase: quasi-uniform field", fontsize=8.5)
-    axA.add_patch(Circle((2.5, 2.5), 1.5, fc="#eef4fa", ec=COL_A, lw=2))
-    for yy in np.linspace(1.2, 3.8, 6):
-        axA.annotate("", xy=(4.6, yy), xytext=(0.4, yy),
-                     arrowprops=dict(arrowstyle="-|>", color=COL_A, lw=0.8,
-                                     alpha=0.55))
-    axA.text(2.5, 2.5, r"$\vec E$", ha="center", va="center", fontsize=11,
-             color=COL_A)
 
-    # (b) telophase: hourglass -> field converges at furrow -> non-uniform
-    axB.set_title("(b) cytokinesis: field focusing at furrow", fontsize=8.5)
-    # two daughter lobes + narrow neck
-    axB.add_patch(Circle((1.75, 2.5), 1.15, fc="#fdeeea", ec=COL_B, lw=2))
-    axB.add_patch(Circle((3.25, 2.5), 1.15, fc="#fdeeea", ec=COL_B, lw=2))
-    axB.add_patch(Rectangle((2.15, 2.15), 0.7, 0.7, fc="#fdeeea", ec="none"))
-    # converging field lines toward neck
-    for yy in np.linspace(1.5, 3.5, 7):
-        axB.annotate("", xy=(2.5, 2.5), xytext=(0.3, yy),
-                     arrowprops=dict(arrowstyle="-|>", color=COL_A, lw=0.7,
-                                     alpha=0.5))
-        axB.annotate("", xy=(4.7, yy), xytext=(2.5, 2.5),
-                     arrowprops=dict(arrowstyle="-|>", color=COL_A, lw=0.7,
-                                     alpha=0.5))
-    # DEP force arrows toward high-field neck
-    axB.annotate("", xy=(2.5, 2.5), xytext=(1.9, 2.5),
-                 arrowprops=dict(arrowstyle="-|>", color=COL_C, lw=1.6))
-    axB.annotate("", xy=(2.5, 2.5), xytext=(3.1, 2.5),
-                 arrowprops=dict(arrowstyle="-|>", color=COL_C, lw=1.6))
-    axB.text(2.5, 1.4, r"$\nabla|E|^2$ force on", ha="center", fontsize=7,
-             color=COL_C)
-    axB.text(2.5, 1.05, "polarisable organelles", ha="center", fontsize=7,
-             color=COL_C)
-    axB.text(2.5, 3.75, "cleavage\nfurrow", ha="center", fontsize=7,
-             color=COL_B)
-
+def fig7():
+    cases = load_cases()
+    need = ("base", "R5", "R10", "Cm0.6", "Cm1.5", "Cm2.5", "Cm4.0")
+    if not all(n in cases for n in need):
+        print("fig7: FE sweeps missing:", [n for n in need if n not in cases])
+        return
+    fig, axs = plt.subplots(1, 3, figsize=(7.2, 2.7))
+    groups = (
+        (("R5", "base", "R10"), (r"$R$ = 5 µm", r"$R$ = 7.5 µm", r"$R$ = 10 µm"), "(a)"),
+        (("Cm0.6", "base", "Cm1.5", "Cm2.5", "Cm4.0"), (r"$C_m$ = 0.6", r"$C_m$ = 1.0", r"$C_m$ = 1.5", r"$C_m$ = 2.5", r"$C_m$ = 4.0 µF cm$^{-2}$"), "(b)"),
+        (tuple(n for n in ("neck0.6", "base", "neck0.15") if n in cases),
+         tuple(l for n, l in (("neck0.6", "neck 0.6"), ("base", "neck 0.3"), ("neck0.15", "neck 0.15")) if n in cases), "(c)"),
+    )
+    NUM["fem_peaks"] = {}
+    for ax, (names, labs, t) in zip(axs, groups):
+        for n, l, c in zip(names, labs, PALETTE):
+            d = cases[n]
+            f = np.array(d["f"])
+            G = np.array(d["gradE2_max"])
+            ax.loglog(f, G, color=c, label=l)
+            if d["f_peak"]:
+                ax.axvline(d["f_peak"], color=c, lw=0.6, ls=":")
+        ax.set_xlabel("Frequency (Hz)")
+        band(ax, label=(t == "(a)"))
+        ax.set_title(t, loc="left")
+        ax.legend(fontsize=6.3, loc="lower right")
+    axs[0].set_ylabel(r"max $|\nabla|E|^2|$ at furrow (V$^2$ m$^{-3}$)")
     fig.tight_layout()
-    fig.savefig("figures/fig6_mitosis.pdf", bbox_inches="tight")
-    plt.close(fig)
+    save(fig, "fig7_furrow_frequency")
+    for n, d in cases.items():
+        NUM["fem_peaks"][n] = dict(f_peak_kHz=(d["f_peak"] / 1e3 if d["f_peak"] else None),
+                                   f_beta_kHz=d["f_beta"] / 1e3,
+                                   gradE2_peak=max(d["gradE2_max"]),
+                                   n_elements=d["n_elements"])
 
 
 if __name__ == "__main__":
-    import os
-    os.makedirs("figures", exist_ok=True)
-    fig1(); fig2(); fig3(); fig4(); fig5(); fig6()
-    print("All figures written to figures/")
+    for fn in (fig2, fig3, fig4, fig5, fig8, fig6, fig7):
+        fn()
+    os.makedirs(RES, exist_ok=True)
+    with open(os.path.join(RES, "numbers.json"), "w") as fh:
+        json.dump(NUM, fh, indent=1, default=float)
+    print(json.dumps({k: v for k, v in NUM.items() if k != "sensitivity"}, indent=1, default=float))
